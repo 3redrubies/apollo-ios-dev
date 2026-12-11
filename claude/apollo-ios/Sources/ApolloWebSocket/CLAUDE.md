@@ -52,7 +52,7 @@ Connection waiters use `[CheckedContinuation<Void, any Error>]` array pattern (s
 
 Tests live in `Tests/ApolloTests/WebSocket/`. Mock infrastructure in `Tests/ApolloInternalTestHelpers/`:
 
-- **`MockWebSocketTask`** (`MockWebSocketTask.swift`) — Uses `AsyncStreamMocker<URLSessionWebSocketTask.Message>` for server→client messaging. API: `emit()` to send messages, `finish()` to end stream, `throw()` to inject errors. `clientSentMessages` captures outgoing messages for assertions. `cancelLeavesReceivePending` makes `cancel` leave `receive()` suspended, to simulate a stalled task (call `finish()` at the end of the test).
+- **`MockWebSocketTask`** (`MockWebSocketTask.swift`) — Uses `AsyncStreamMocker<URLSessionWebSocketTask.Message>` for server→client messaging. API: `emit()` to send messages, `finish()` to end stream, `throw()` to inject errors. `clientSentMessages` captures outgoing messages for assertions. `cancelLeavesReceivePending` makes `cancel` leave `receive()` suspended, to simulate a stalled task (release it with `finish()` in a `defer`).
 - **`MockWebSocketTaskFactory`** (`MockURLSession.swift`) — Vends fresh `MockWebSocketTask` instances sequentially via internal index. `tasks` is a `var` so tests can append additional tasks for reconnection scenarios.
 - **`MockURLSession`** (`MockURLSession.swift`) — Conforms to `WebSocketURLSession`. Delegates task creation to a `MockWebSocketTaskFactory`.
 

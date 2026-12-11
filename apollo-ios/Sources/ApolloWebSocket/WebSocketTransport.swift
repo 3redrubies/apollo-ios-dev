@@ -72,9 +72,10 @@ public actor WebSocketTransport: SubscriptionNetworkTransport, NetworkTransport 
     ///
     /// Any message from the server counts as a response. The `graphql-transport-ws` protocol
     /// requires the server to answer each `ping` with a `pong`. If nothing arrives in time, the
-    /// transport closes the connection and handles it like any other disconnect: it reconnects
-    /// when ``reconnectionInterval`` allows, and otherwise finishes operations with
-    /// ``WebSocketTransport/Error/pongTimeout``.
+    /// transport closes the connection and handles it like any other disconnect: in-flight queries
+    /// and mutations finish with ``WebSocketTransport/Error/pongTimeout``, and active
+    /// subscriptions are re-subscribed on a new connection when ``reconnectionInterval`` enables
+    /// auto-reconnection, or otherwise also finish with ``WebSocketTransport/Error/pongTimeout``.
     ///
     /// This detects connections that stop delivering data without reporting an error, such as a
     /// half-open TCP connection left behind by a network change.

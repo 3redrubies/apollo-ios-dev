@@ -1065,19 +1065,37 @@ class WebSocketTests: XCTestCase, MockResponseProvider {
   // MARK: - Pong Timeout
 
   func testPongTimeout__whenServerRespondsToPings__shouldStayConnected() async throws {
-    setUpTransport(configuration: .init(pingInterval: 0.05, pongTimeout: 0.2))
+    setUpTransport(configuration: .init(pingInterval: 0.05, pongTimeout: 0.25))
 
     mockTask.emit(.connectionAck(payload: nil))
     let (subscription, _) = try await subscribe(on: mockTask, using: client)
 
-    for pingCount in 1...4 {
+    // Answer pings for more than twice `pongTimeout`, so a timeout a reply fails to cancel fires.
+    for pingCount in 1...12 {
       await expect(self.mockTask.clientSentMessages(ofType: "ping").count)
         .toEventually(beGreaterThanOrEqualTo(pingCount), timeout: .seconds(2))
       mockTask.emit(.pong(payload: nil))
     }
 
     expect(self.mockTask.cancelCode).to(beNil())
-    expect(self.factory.capturedRequests.count).to(equal(1))
+    await expect { await self.networkTransport.connectionState }.to(equal(.connected))
+
+    _ = subscription
+  }
+
+  func testPongTimeout__whenServerSendsOtherMessages__shouldStayConnected() async throws {
+    setUpTransport(configuration: .init(pingInterval: 0.05, pongTimeout: 0.25))
+
+    mockTask.emit(.connectionAck(payload: nil))
+    let (subscription, operationID) = try await subscribe(on: mockTask, using: client)
+
+    for pingCount in 1...12 {
+      await expect(self.mockTask.clientSentMessages(ofType: "ping").count)
+        .toEventually(beGreaterThanOrEqualTo(pingCount), timeout: .seconds(2))
+      mockTask.emit(.next(id: operationID, payload: Self.reviewAddedPayload(stars: 5, commentary: "Update \(pingCount)")))
+    }
+
+    expect(self.mockTask.cancelCode).to(beNil())
     await expect { await self.networkTransport.connectionState }.to(equal(.connected))
 
     _ = subscription
@@ -1096,14 +1114,15 @@ class WebSocketTests: XCTestCase, MockResponseProvider {
     task1.emit(.connectionAck(payload: nil))
     let (subscription, operationID) = try await subscribe(on: task1, using: client)
 
-    await expect(task1.cancelCode).toEventually(equal(.goingAway), timeout: .seconds(2))
-
+    // Queued up front so the subscription completes before task2 can time out and ask the factory
+    // for a third task.
     task2.emit(.connectionAck(payload: nil))
-    await expect(task2.clientSentMessages(ofType: "subscribe").first?["id"] as? String)
-      .toEventually(equal(operationID), timeout: .seconds(2))
-
     task2.emit(.next(id: operationID, payload: Self.reviewAddedPayload(stars: 5, commentary: "After timeout")))
     task2.emit(.complete(id: operationID))
+
+    await expect(task1.cancelCode).toEventually(equal(.goingAway), timeout: .seconds(2))
+    await expect(task2.clientSentMessages(ofType: "subscribe").first?["id"] as? String)
+      .toEventually(equal(operationID), timeout: .seconds(2))
 
     let results = try await subscription.getAllValues()
 
@@ -1118,23 +1137,22 @@ class WebSocketTests: XCTestCase, MockResponseProvider {
       configuration: .init(reconnectionInterval: 0, pingInterval: 0.1, pongTimeout: 0.2)
     )
     task1.cancelLeavesReceivePending = true
+    defer { task1.finish() }
 
     task1.emit(.connectionAck(payload: nil))
     let (subscription, operationID) = try await subscribe(on: task1, using: client)
 
     task2.emit(.connectionAck(payload: nil))
+    task2.emit(.next(id: operationID, payload: Self.reviewAddedPayload(stars: 4, commentary: "After stall")))
+    task2.emit(.complete(id: operationID))
+
     await expect(task2.clientSentMessages(ofType: "subscribe").first?["id"] as? String)
       .toEventually(equal(operationID), timeout: .seconds(2))
     expect(task1.cancelCode).to(equal(.goingAway))
 
-    task2.emit(.next(id: operationID, payload: Self.reviewAddedPayload(stars: 4, commentary: "After stall")))
-    task2.emit(.complete(id: operationID))
-
     let results = try await subscription.getAllValues()
 
     expect(results.map { $0.data?.reviewAdded?.commentary }).to(equal(["After stall"]))
-
-    task1.finish()
   }
 
   func testPongTimeout__withoutReconnect__shouldFinishSubscriptionWithPongTimeout() async throws {

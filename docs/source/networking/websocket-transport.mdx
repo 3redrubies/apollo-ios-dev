@@ -323,7 +323,7 @@ let config = WebSocketTransport.Configuration(
 )
 ```
 
-Any message from the server counts as a response. The `graphql-transport-ws` protocol requires servers to answer each `ping` with a `pong`. If nothing arrives in time, the transport closes the connection and handles it like any other disconnect: it reconnects and re-subscribes active subscriptions when auto-reconnection is enabled, and otherwise finishes operations with `WebSocketTransport.Error.pongTimeout`.
+Any message from the server counts as a response. The `graphql-transport-ws` protocol requires servers to answer each `ping` with a `pong`. If nothing arrives in time, the transport closes the connection and handles it like any other disconnect: in-flight queries and mutations finish with `WebSocketTransport.Error.pongTimeout`, and active subscriptions are re-subscribed on a new connection when auto-reconnection is enabled, or otherwise also finish with `WebSocketTransport.Error.pongTimeout`.
 
 ## Custom operation message IDs
 
@@ -358,7 +358,7 @@ do {
 } catch WebSocketTransport.Error.unrecognizedMessage {
   // A message was received that doesn't conform to graphql-transport-ws.
 } catch WebSocketTransport.Error.pongTimeout {
-  // The server stopped responding to pings and auto-reconnection is disabled.
+  // The server stopped responding to pings. Subscriptions see this only when auto-reconnection is disabled.
 } catch {
   // Other errors (e.g., network connectivity).
 }
